@@ -283,7 +283,10 @@ std::uint64_t PseudoTerminalImpl::getProcessId() const noexcept
 std::error_code PseudoTerminalImpl::write(std::string_view utf8_bytes) noexcept
 {
     std::scoped_lock lock {m_control_mutex};
-    if (utf8_bytes.empty()) { return this->isRunning() ? std::error_code {} : make_error_code(errc::not_running); }
+    if (utf8_bytes.empty()) {
+        if (this->isRunning()) { return {}; }
+        return make_error_code(errc::not_running);
+    }
     const std::error_code ec = m_backend.write(utf8_bytes);
     if (not ec) { m_total_bytes_written.fetch_add(utf8_bytes.size(), std::memory_order_relaxed); }
     return ec;

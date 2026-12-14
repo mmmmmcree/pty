@@ -59,7 +59,8 @@ std::expected<PipeHandlePair, std::error_code> create_overlapped_pipe_pair() noe
     OVERLAPPED connect_overlapped {};
     connect_overlapped.hEvent = connect_event.get();
     const BOOL connected_now = ConnectNamedPipe(server_handle.get(), &connect_overlapped);
-    const DWORD connect_error = connected_now ? ERROR_SUCCESS : GetLastError();
+    DWORD connect_error = ERROR_SUCCESS;
+    if (not connected_now) { connect_error = GetLastError(); }
     if (not connected_now and connect_error != ERROR_IO_PENDING and connect_error != ERROR_PIPE_CONNECTED) { return std::unexpected(last_win32_error(connect_error)); }
 
     UniqueKernelHandle client_handle {CreateFileW(pipe_name.data(), GENERIC_WRITE, 0u, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr)};
@@ -98,7 +99,8 @@ void OverlappedPipeReader::arm() noexcept
 
     DWORD bytes_read = 0;
     if (not ReadFile(m_read_handle.get(), m_buffer.data(), static_cast<DWORD>(m_buffer.size()), &bytes_read, &m_overlapped)) {
-        m_state = (GetLastError() == ERROR_IO_PENDING) ? OverlappedPipeState::ePending : OverlappedPipeState::eEof;
+        if (GetLastError() == ERROR_IO_PENDING) { m_state = OverlappedPipeState::ePending; }
+        else { m_state = OverlappedPipeState::eEof; }
         return;
     }
     if (bytes_read == 0u) { m_state = OverlappedPipeState::eEof; return; }

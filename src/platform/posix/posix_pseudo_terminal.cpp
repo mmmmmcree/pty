@@ -267,7 +267,8 @@ void reap_or_terminate_child(pid_t child_pid, PseudoTerminalFlags flags) noexcep
 std::error_code send_posix_signal(pid_t child_pid, ControlSignal signal) noexcept
 {
     if (child_pid <= 0) { return make_error_code(errc::not_running); }
-    const int posix_sig = (signal == ControlSignal::eTerminate) ? SIGTERM : SIGKILL;
+    int posix_sig = SIGKILL;
+    if (signal == ControlSignal::eTerminate) { posix_sig = SIGTERM; }
     if (::kill(-child_pid, posix_sig) != 0 and errno != ESRCH) { return last_posix_error(errc::signal_failed); }
     return {};
 }
@@ -358,7 +359,8 @@ std::expected<SpawnResult, std::error_code> PseudoTerminalBackend::spawn(const S
     if (err_bytes > 0) {
         int ignored = 0;
         while (::waitpid(pid, &ignored, 0) < 0 and errno == EINTR) {}
-        return std::unexpected(std::error_code {child_errno != 0 ? child_errno : ENOENT, std::generic_category()});
+        if (child_errno == 0) { child_errno = ENOENT; }
+        return std::unexpected(std::error_code {child_errno, std::generic_category()});
     }
 
     set_nonblock(master_fd.get());

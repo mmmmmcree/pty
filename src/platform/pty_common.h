@@ -21,7 +21,11 @@ struct PtyCallbacks
 {
     using output_fn_t = std::size_t(*)(void *, std::string_view) noexcept;
     using exit_fn_t = void(*)(void *, ExitStatus) noexcept;
-    std::size_t emitOutput(std::string_view chunk) const noexcept { return m_on_output ? m_on_output(m_context_p, chunk) : chunk.size(); }
+    std::size_t emitOutput(std::string_view chunk) const noexcept
+    {
+        if (m_on_output) { return m_on_output(m_context_p, chunk); }
+        return chunk.size();
+    }
     void emitExit(ExitStatus status) const noexcept { if (m_on_exit) { m_on_exit(m_context_p, status); } }
 
     void * m_context_p = nullptr;

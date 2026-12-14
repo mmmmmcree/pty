@@ -50,10 +50,14 @@ public:
     constexpr PseudoTerminalFlags getFlags() const noexcept { return m_flags; }
     constexpr AnyWakeableRef getWakeTarget(WakeTargetKind wake_target_kind) const noexcept
     {
-        const std::size_t index = std::to_underlying(wake_target_kind);
-        return (index < m_wake_targets.size()) ? m_wake_targets[index] : AnyWakeableRef {};
+        if (const std::size_t index = std::to_underlying(wake_target_kind); index < m_wake_targets.size()) { return m_wake_targets[index]; }
+        return {};
     }
-    std::pmr::memory_resource & getMemoryResource() const noexcept { return m_memory_resource_p ? *m_memory_resource_p : *std::pmr::get_default_resource(); }
+    std::pmr::memory_resource & getMemoryResource() const noexcept
+    {
+        if (m_memory_resource_p) { return *m_memory_resource_p; }
+        return *std::pmr::get_default_resource();
+    }
 private:
     std::size_t m_output_buffer_bytes = config::k_default_output_buffer_bytes;
     TerminalSize m_initial_size {.m_cols = config::k_default_cols, .m_rows = config::k_default_rows};

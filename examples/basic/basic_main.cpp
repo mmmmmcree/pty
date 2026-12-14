@@ -80,5 +80,6 @@ int main()
         std::scoped_lock lock {output_mutex};
         std::cout << captured << '\n';
     }
-    return exited.load(std::memory_order_acquire) ? 0 : 1;
+    if (exited.load(std::memory_order_acquire)) { return 0; }
+    return 1;
 }

@@ -113,8 +113,8 @@ bool equals_wide_ci(std::wstring_view a, std::wstring_view b) noexcept
 
 bool is_cmd_executable(std::wstring_view program) noexcept
 {
-    const std::size_t sep = program.find_last_of(L"\\/");
-    const std::wstring_view base = (sep == std::wstring_view::npos) ? program : program.substr(sep + 1u);
+    std::wstring_view base = program;
+    if (const std::size_t sep = program.find_last_of(L"\\/"); sep != std::wstring_view::npos) { base = program.substr(sep + 1u); }
     return equals_wide_ci(base, L"cmd") or equals_wide_ci(base, L"cmd.exe");
 }
 
@@ -190,7 +190,7 @@ void load_current_environment(WideEnvMap & env_map)
     for (const wchar_t * cursor = block; *cursor != L'\0'; ) {
         const std::wstring_view entry {cursor};
         cursor += entry.size() + 1u;
-        const std::size_t eq_pos = entry.find(L'=', entry.starts_with(L'=') ? 1u : 0u);
+        const std::size_t eq_pos = entry.find(L'=', static_cast<std::size_t>(entry.starts_with(L'=')));
         if (eq_pos == std::wstring_view::npos or eq_pos == 0u) { continue; }
         env_map.insert_or_assign(std::wstring {entry.substr(0u, eq_pos)}, std::wstring {entry.substr(eq_pos + 1u)});
     }
@@ -352,11 +352,17 @@ std::expected<SpawnResult, std::error_code> PseudoTerminalBackend::spawn(const S
     startup_info.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
     startup_info.lpAttributeList = attr_list.get();
 
-    const DWORD creation_flags = EXTENDED_STARTUPINFO_PRESENT | (env_block->has_value() ? CREATE_UNICODE_ENVIRONMENT : 0u);
-    void * env_ptr = env_block->has_value() ? static_cast<void *>((**env_block).data()) : nullptr;
+    DWORD creation_flags = EXTENDED_STARTUPINFO_PRESENT;
+    void * env_ptr = nullptr;
+    if (env_block->has_value()) {
+        creation_flags |= CREATE_UNICODE_ENVIRONMENT;
+        env_ptr = static_cast<void *>((**env_block).data());
+    }
+    const wchar_t * cwd_ptr = nullptr;
+    if (not cwd_w.empty()) { cwd_ptr = cwd_w.c_str(); }
 
     PROCESS_INFORMATION proc_info {};
-    const BOOL created = CreateProcessW(nullptr, cmdline->data(), nullptr, nullptr, FALSE, creation_flags, env_ptr, cwd_w.empty() ? nullptr : cwd_w.c_str(), &startup_info.StartupInfo, &proc_info);
+    const BOOL created = CreateProcessW(nullptr, cmdline->data(), nullptr, nullptr, FALSE, creation_flags, env_ptr, cwd_ptr, &startup_info.StartupInfo, &proc_info);
     if (not created) {
         const std::error_code ec = last_win32_error(errc::spawn_failed);
         out_pipes->m_read.reset();
