@@ -9,7 +9,6 @@
 #include <sys/types.h>
 #include <unistd.h>
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <mutex>
@@ -54,9 +53,7 @@ struct NativePseudoTerminal
     bool drainMaster(const PtyCallbacks & callbacks, std::size_t & remaining_bytes) noexcept;
     bool pollChildExit() noexcept;
     bool reapAfterEof() noexcept;
-    bool finishPendingExit(
-        const PtyCallbacks & callbacks, std::size_t & remaining_bytes,
-        std::mutex & control_mutex, bool & reached_eof) noexcept;
+    bool finishPendingExit(const PtyCallbacks & callbacks, std::size_t & remaining_bytes, std::mutex & control_mutex, bool & reached_eof) noexcept;
     nfds_t collectPollFds(std::span<pollfd, k_max_poll_fds> poll_fds, bool include_wake, bool can_accept_output) const noexcept;
 
     UniqueFd m_master_fd {};

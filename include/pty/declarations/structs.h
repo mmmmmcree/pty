@@ -92,7 +92,6 @@ struct StorageRequirements
         m_alignment = std::max(m_alignment, alignment);
         return *this;
     }
-
     constexpr std::size_t getSizeBytes() const noexcept { return m_size_bytes; }
     constexpr std::size_t getAlignment() const noexcept { return m_alignment; }
     constexpr bool isEmpty() const noexcept { return m_size_bytes == 0u; }

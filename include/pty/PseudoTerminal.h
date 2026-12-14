@@ -35,8 +35,7 @@ struct PseudoTerminalImplHandleTraits
 
 class PseudoTerminal
 {
-    friend LCF_PTY_API std::expected<PseudoTerminal, std::error_code> make_pseudo_terminal(
-        const PseudoTerminalOptions &) noexcept;
+    friend LCF_PTY_API std::expected<PseudoTerminal, std::error_code> make_pseudo_terminal(const PseudoTerminalOptions &) noexcept;
 public:
     using clock_t = std::chrono::steady_clock;
     using output_callback_t = std::function<void(std::string_view)>;
@@ -83,9 +82,7 @@ private:
     UniqueHandle<details::PseudoTerminalImpl *, details::PseudoTerminalImplHandleTraits> m_impl {};
 };
 
-[[nodiscard]] LCF_PTY_API std::expected<PseudoTerminal, std::error_code> make_pseudo_terminal(
-    const PseudoTerminalOptions & options = {}) noexcept;
-[[nodiscard]] LCF_PTY_API std::expected<PseudoTerminal, std::error_code> make_pseudo_terminal(
-    const SpawnOptions & spawn_options, const PseudoTerminalOptions & options = {}) noexcept;
+[[nodiscard]] LCF_PTY_API std::expected<PseudoTerminal, std::error_code> make_pseudo_terminal(const PseudoTerminalOptions & options = {}) noexcept;
+[[nodiscard]] LCF_PTY_API std::expected<PseudoTerminal, std::error_code> make_pseudo_terminal(const SpawnOptions & spawn_options, const PseudoTerminalOptions & options = {}) noexcept;
 
 } // namespace lcf::pty

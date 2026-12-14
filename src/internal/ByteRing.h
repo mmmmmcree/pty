@@ -4,6 +4,7 @@
 #include <pty/utils/storage.h>
 
 #include <cstddef>
+#include <memory>
 #include <memory_resource>
 #include <span>
 #include <string_view>
@@ -14,13 +15,9 @@ namespace lcf::pty::details {
 class ByteRing
 {
 public:
-    static StorageRequirements getStorageRequirements(std::size_t capacity_bytes) noexcept
-    {
-        return container_overhead(1u) + storage_requirements_of<char>(capacity_bytes);
-    }
+    static StorageRequirements getStorageRequirements(std::size_t capacity_bytes) noexcept { return container_overhead(1u) + storage_requirements_of<char>(capacity_bytes); }
 public:
-    ByteRing(std::pmr::memory_resource & resource, std::size_t capacity_bytes) :
-        m_storage(capacity_bytes, '\0', std::addressof(resource)) {}
+    ByteRing(std::pmr::memory_resource & resource, std::size_t capacity_bytes) : m_storage(capacity_bytes, '\0', std::addressof(resource)) {}
 public:
     std::size_t push(std::string_view bytes) noexcept;
     std::size_t pop(std::span<char> dest) noexcept;

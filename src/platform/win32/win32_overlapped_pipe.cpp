@@ -38,8 +38,7 @@ std::expected<PipeHandlePair, std::error_code> create_overlapped_pipe_pair() noe
     const std::uint64_t sequence = s_next_sequence.fetch_add(1u, std::memory_order_relaxed);
     std::array<wchar_t, k_pipe_name_buffer_chars> pipe_name {};
     try {
-        const auto result = std::format_to_n(pipe_name.begin(), std::ssize(pipe_name) - 1,
-            LR"(\\.\pipe\lcf_pty_{}_{})", GetCurrentProcessId(), sequence);
+        const auto result = std::format_to_n(pipe_name.begin(), std::ssize(pipe_name) - 1, LR"(\\.\pipe\lcf_pty_{}_{})", GetCurrentProcessId(), sequence);
         if (result.size >= std::ssize(pipe_name)) { return std::unexpected(make_error_code(errc::spawn_failed)); }
     } catch (const std::bad_alloc &) {
         return std::unexpected(make_error_code(errc::allocation_failed));
@@ -61,12 +60,9 @@ std::expected<PipeHandlePair, std::error_code> create_overlapped_pipe_pair() noe
     connect_overlapped.hEvent = connect_event.get();
     const BOOL connected_now = ConnectNamedPipe(server_handle.get(), &connect_overlapped);
     const DWORD connect_error = connected_now ? ERROR_SUCCESS : GetLastError();
-    if (not connected_now and connect_error != ERROR_IO_PENDING and connect_error != ERROR_PIPE_CONNECTED) {
-        return std::unexpected(last_win32_error(connect_error));
-    }
+    if (not connected_now and connect_error != ERROR_IO_PENDING and connect_error != ERROR_PIPE_CONNECTED) { return std::unexpected(last_win32_error(connect_error)); }
 
-    UniqueKernelHandle client_handle {CreateFileW(
-        pipe_name.data(), GENERIC_WRITE, 0u, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr)};
+    UniqueKernelHandle client_handle {CreateFileW(pipe_name.data(), GENERIC_WRITE, 0u, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr)};
     if (not client_handle) {
         const std::error_code ec = last_win32_error();
         cancel_pending_io(server_handle.get(), connect_overlapped);
@@ -135,9 +131,7 @@ std::optional<std::string_view> OverlappedPipeReader::tryPeek() noexcept
     if (not m_read_handle) { return std::nullopt; }
     if (m_state == OverlappedPipeState::eIdle) { this->arm(); }
     if (m_state == OverlappedPipeState::ePending) { this->completePendingRead(); }
-    if (m_state == OverlappedPipeState::eReady and m_ready_offset < m_ready_bytes) {
-        return std::string_view {std::span {m_buffer}.subspan(m_ready_offset, m_ready_bytes - m_ready_offset)};
-    }
+    if (m_state == OverlappedPipeState::eReady and m_ready_offset < m_ready_bytes) { return std::string_view {std::span {m_buffer}.subspan(m_ready_offset, m_ready_bytes - m_ready_offset)}; }
     return std::nullopt;
 }
 
@@ -169,9 +163,7 @@ void OverlappedPipeReader::completePendingRead() noexcept
 
 void OverlappedPipeReader::cancelAndClose() noexcept
 {
-    if (m_read_handle and m_state == OverlappedPipeState::ePending) {
-        cancel_pending_io(m_read_handle.get(), m_overlapped);
-    }
+    if (m_read_handle and m_state == OverlappedPipeState::ePending) { cancel_pending_io(m_read_handle.get(), m_overlapped); }
     m_event.reset();
     m_read_handle.reset();
     m_ready_offset = 0u;

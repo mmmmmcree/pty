@@ -95,9 +95,7 @@ std::error_code write_all_fd(int fd, std::string_view bytes) noexcept
         if (written < 0 and errno == EINTR) { continue; }
         if (written < 0 and (errno == EAGAIN or errno == EWOULDBLOCK)) {
             pollfd out_fd {.fd = fd, .events = POLLOUT, .revents = 0};
-            if (::poll(&out_fd, 1, -1) < 0 and errno != EINTR) {
-                return last_posix_error(errc::io_write_failed);
-            }
+            if (::poll(&out_fd, 1, -1) < 0 and errno != EINTR) { return last_posix_error(errc::io_write_failed); }
             continue;
         }
         return last_posix_error(errc::io_write_failed);
@@ -109,9 +107,7 @@ std::expected<std::string, std::error_code> resolve_slave_name(int master_fd) no
 {
 #if defined(__linux__)
     std::array<char, 256> buffer {};
-    if (::ptsname_r(master_fd, buffer.data(), buffer.size()) != 0) {
-        return std::unexpected(last_posix_error(errc::spawn_failed));
-    }
+    if (::ptsname_r(master_fd, buffer.data(), buffer.size()) != 0) { return std::unexpected(last_posix_error(errc::spawn_failed)); }
     try { return std::string {buffer.data()}; }
     catch (...) { return std::unexpected(make_error_code(errc::allocation_failed)); }
 #else
@@ -139,9 +135,7 @@ std::error_code apply_environment_overrides(PosixEnvMap & env_map, std::span<con
 {
     for (const EnvironmentEntry & entry : entries) {
         const std::string_view name = entry.getName();
-        if (name.empty() or name.find('=') != std::string_view::npos) {
-            return make_error_code(errc::invalid_argument);
-        }
+        if (name.empty() or name.find('=') != std::string_view::npos) { return make_error_code(errc::invalid_argument); }
         if (entry.isUnset()) {
             env_map.erase(std::string {name});
             continue;
@@ -202,9 +196,7 @@ std::expected<PreparedSpawn, std::error_code> prepare_spawn(const SpawnOptions &
 
 ExitStatus decode_wait_status(int raw_status) noexcept
 {
-    if (WIFEXITED(raw_status)) {
-        return ExitStatus {.m_code = static_cast<std::int32_t>(WEXITSTATUS(raw_status)), .m_signal = 0};
-    }
+    if (WIFEXITED(raw_status)) { return ExitStatus {.m_code = static_cast<std::int32_t>(WEXITSTATUS(raw_status)), .m_signal = 0}; }
     if (WIFSIGNALED(raw_status)) {
         const int sig = WTERMSIG(raw_status);
         return ExitStatus {.m_code = static_cast<std::int32_t>(128 + sig), .m_signal = static_cast<std::int32_t>(sig)};
@@ -231,8 +223,7 @@ void write_exec_errno(int fd, int err_value) noexcept
     ::_exit(127);
 }
 
-[[noreturn]] void run_child_process(
-    const std::string & slave_name, PreparedSpawn & prepared, int err_write_fd) noexcept
+[[noreturn]] void run_child_process(const std::string & slave_name, PreparedSpawn & prepared, int err_write_fd) noexcept
 {
     if (::setsid() < 0) { fail_child_exec(err_write_fd, errno); }
     const int slave_fd = ::open(slave_name.c_str(), O_RDWR);
@@ -240,21 +231,14 @@ void write_exec_errno(int fd, int err_value) noexcept
 #if defined(TIOCSCTTY)
     (void)::ioctl(slave_fd, TIOCSCTTY, 0);
 #endif
-    if (::dup2(slave_fd, STDIN_FILENO) < 0 or ::dup2(slave_fd, STDOUT_FILENO) < 0 or
-        ::dup2(slave_fd, STDERR_FILENO) < 0) {
-        fail_child_exec(err_write_fd, errno);
-    }
+    if (::dup2(slave_fd, STDIN_FILENO) < 0 or ::dup2(slave_fd, STDOUT_FILENO) < 0 or ::dup2(slave_fd, STDERR_FILENO) < 0) { fail_child_exec(err_write_fd, errno); }
     if (slave_fd > STDERR_FILENO) { (void)::close(slave_fd); }
 
     sigset_t empty_mask {};
     sigemptyset(&empty_mask);
     (void)::sigprocmask(SIG_SETMASK, &empty_mask, nullptr);
-    for (const int sig : {SIGINT, SIGQUIT, SIGTERM, SIGTSTP, SIGPIPE, SIGCHLD}) {
-        (void)std::signal(sig, SIG_DFL);
-    }
-    if (not prepared.m_working_directory.empty() and ::chdir(prepared.m_working_directory.c_str()) != 0) {
-        fail_child_exec(err_write_fd, errno);
-    }
+    for (const int sig : {SIGINT, SIGQUIT, SIGTERM, SIGTSTP, SIGPIPE, SIGCHLD}) { (void)std::signal(sig, SIG_DFL); }
+    if (not prepared.m_working_directory.empty() and ::chdir(prepared.m_working_directory.c_str()) != 0) { fail_child_exec(err_write_fd, errno); }
     if (prepared.m_env.m_custom) { environ = prepared.m_env.m_ptrs.data(); }
 
     ::execvp(prepared.m_program.c_str(), prepared.m_argv_ptrs.data());
@@ -284,9 +268,7 @@ std::error_code send_posix_signal(pid_t child_pid, ControlSignal signal) noexcep
 {
     if (child_pid <= 0) { return make_error_code(errc::not_running); }
     const int posix_sig = (signal == ControlSignal::eTerminate) ? SIGTERM : SIGKILL;
-    if (::kill(-child_pid, posix_sig) != 0 and errno != ESRCH) {
-        return last_posix_error(errc::signal_failed);
-    }
+    if (::kill(-child_pid, posix_sig) != 0 and errno != ESRCH) { return last_posix_error(errc::signal_failed); }
     return {};
 }
 
@@ -334,16 +316,13 @@ PseudoTerminalBackend::~PseudoTerminalBackend() noexcept = default;
 void PseudoTerminalBackend::signalWake() const noexcept { m_native.m_wake_pipe.signal(); }
 void PseudoTerminalBackend::resetWake() const noexcept { m_native.m_wake_pipe.drain(); }
 
-std::expected<SpawnResult, std::error_code> PseudoTerminalBackend::spawn(
-    const SpawnOptions & options, TerminalSize initial_size, std::mutex & control_mutex) noexcept
+std::expected<SpawnResult, std::error_code> PseudoTerminalBackend::spawn(const SpawnOptions & options, TerminalSize initial_size, std::mutex & control_mutex) noexcept
 {
     UniqueFd master_fd {::posix_openpt(O_RDWR | O_NOCTTY)};
     if (not master_fd) { return std::unexpected(last_posix_error(errc::spawn_failed)); }
     set_cloexec(master_fd.get());
 
-    if (::grantpt(master_fd.get()) != 0 or ::unlockpt(master_fd.get()) != 0) {
-        return std::unexpected(last_posix_error(errc::spawn_failed));
-    }
+    if (::grantpt(master_fd.get()) != 0 or ::unlockpt(master_fd.get()) != 0) { return std::unexpected(last_posix_error(errc::spawn_failed)); }
     auto slave_name = resolve_slave_name(master_fd.get());
     if (not slave_name) { return std::unexpected(slave_name.error()); }
 
@@ -426,9 +405,7 @@ std::error_code PseudoTerminalBackend::resize(TerminalSize size) noexcept
     struct winsize ws {};
     ws.ws_col = size.getCols();
     ws.ws_row = size.getRows();
-    if (::ioctl(m_native.m_master_fd.get(), TIOCSWINSZ, &ws) != 0) {
-        return last_posix_error(errc::resize_failed);
-    }
+    if (::ioctl(m_native.m_master_fd.get(), TIOCSWINSZ, &ws) != 0) { return last_posix_error(errc::resize_failed); }
     return {};
 }
 
@@ -444,9 +421,7 @@ std::error_code PseudoTerminalBackend::sendSignal(ControlSignal signal) noexcept
     return make_error_code(errc::invalid_argument);
 }
 
-bool PseudoTerminalBackend::readReadyIo(
-    const PtyCallbacks & callbacks, std::size_t max_output_bytes,
-    std::mutex & control_mutex, bool & reached_eof) noexcept
+bool PseudoTerminalBackend::readReadyIo(const PtyCallbacks & callbacks, std::size_t max_output_bytes, std::mutex & control_mutex, bool & reached_eof) noexcept
 {
     reached_eof = false;
     std::size_t remaining = max_output_bytes;
@@ -459,10 +434,7 @@ bool PseudoTerminalBackend::readReadyIo(
 
 bool PseudoTerminalBackend::hasPendingIo(bool can_accept_output) const noexcept
 {
-    if (m_native.m_pending_exit_status.has_value() and not m_native.m_exit_reported and
-        (can_accept_output or m_native.m_eof)) {
-        return true;
-    }
+    if (m_native.m_pending_exit_status.has_value() and not m_native.m_exit_reported and (can_accept_output or m_native.m_eof)) { return true; }
     if (not can_accept_output) { return false; }
     std::array<pollfd, k_max_poll_fds> poll_fds {};
     const nfds_t count = m_native.collectPollFds(poll_fds, false, can_accept_output);
@@ -470,8 +442,7 @@ bool PseudoTerminalBackend::hasPendingIo(bool can_accept_output) const noexcept
     return (poll_fds[0].revents & (POLLIN | POLLHUP | POLLERR)) != 0;
 }
 
-std::expected<bool, std::error_code> PseudoTerminalBackend::wait(
-    std::optional<clock_t::time_point> deadline, bool can_accept_output) const noexcept
+std::expected<bool, std::error_code> PseudoTerminalBackend::wait(std::optional<clock_t::time_point> deadline, bool can_accept_output) const noexcept
 {
     std::array<pollfd, k_max_poll_fds> poll_fds {};
     const bool has_wake = m_native.m_wake_pipe.getReadFd() >= 0;
@@ -531,16 +502,12 @@ bool NativePseudoTerminal::reapAfterEof() noexcept
     return true;
 }
 
-bool NativePseudoTerminal::finishPendingExit(
-    const PtyCallbacks & callbacks, std::size_t & remaining_bytes,
-    std::mutex & control_mutex, bool & reached_eof) noexcept
+bool NativePseudoTerminal::finishPendingExit(const PtyCallbacks & callbacks, std::size_t & remaining_bytes, std::mutex & control_mutex, bool & reached_eof) noexcept
 {
     if (not m_pending_exit_status.has_value() or m_exit_reported) { return false; }
 
     bool processed = false;
-    if (remaining_bytes > 0u and not m_eof) {
-        processed = this->drainMaster(callbacks, remaining_bytes);
-    }
+    if (remaining_bytes > 0u and not m_eof) { processed = this->drainMaster(callbacks, remaining_bytes); }
     if (not m_eof and remaining_bytes == 0u) { return processed; }
 
     {
@@ -555,16 +522,11 @@ bool NativePseudoTerminal::finishPendingExit(
     return true;
 }
 
-nfds_t NativePseudoTerminal::collectPollFds(
-    std::span<pollfd, k_max_poll_fds> poll_fds, bool include_wake, bool can_accept_output) const noexcept
+nfds_t NativePseudoTerminal::collectPollFds(std::span<pollfd, k_max_poll_fds> poll_fds, bool include_wake, bool can_accept_output) const noexcept
 {
     nfds_t count = 0;
-    if (include_wake and m_wake_pipe.getReadFd() >= 0) {
-        poll_fds[count++] = {.fd = m_wake_pipe.getReadFd(), .events = POLLIN, .revents = 0};
-    }
-    if (can_accept_output and m_master_fd and not m_eof) {
-        poll_fds[count++] = {.fd = m_master_fd.get(), .events = POLLIN, .revents = 0};
-    }
+    if (include_wake and m_wake_pipe.getReadFd() >= 0) { poll_fds[count++] = {.fd = m_wake_pipe.getReadFd(), .events = POLLIN, .revents = 0}; }
+    if (can_accept_output and m_master_fd and not m_eof) { poll_fds[count++] = {.fd = m_master_fd.get(), .events = POLLIN, .revents = 0}; }
     return count;
 }
 

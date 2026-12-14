@@ -27,21 +27,13 @@ int main()
     std::array<char, 512> chunk {};
     while (terminal.isRunning() and pty::PseudoTerminal::clock_t::now() < deadline) {
         terminal.drainReadyIo();
-        while (const std::size_t n = terminal.readOutput(chunk)) {
-            output.append(chunk.data(), n);
-        }
-        if (terminal.isRunning() and terminal.canWait()) {
-            (void)terminal.waitUntil(deadline);
-        }
+        while (const std::size_t n = terminal.readOutput(chunk)) { output.append(chunk.data(), n); }
+        if (terminal.isRunning() and terminal.canWait()) { (void)terminal.waitUntil(deadline); }
     }
     terminal.drainReadyIo();
-    while (const std::size_t n = terminal.readOutput(chunk)) {
-        output.append(chunk.data(), n);
-    }
+    while (const std::size_t n = terminal.readOutput(chunk)) { output.append(chunk.data(), n); }
 
     std::cout << output;
-    if (const auto status = terminal.tryGetExitStatus()) {
-        std::cout << "\n[exit code: " << status->getCode() << "]\n";
-    }
+    if (const auto status = terminal.tryGetExitStatus()) { std::cout << "\n[exit code: " << status->getCode() << "]\n"; }
     return 0;
 }

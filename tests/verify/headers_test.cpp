@@ -6,7 +6,6 @@
 
 #include <gtest/gtest.h>
 
-#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -71,26 +70,18 @@ std::string strip_ansi_sequences(std::string_view input)
     return out;
 }
 
-std::string run_until_exit_buffered(
-    pty::PseudoTerminal & terminal,
-    std::chrono::milliseconds timeout = std::chrono::milliseconds(5000))
+std::string run_until_exit_buffered(pty::PseudoTerminal & terminal, std::chrono::milliseconds timeout = std::chrono::milliseconds(5000))
 {
     const auto deadline = pty::PseudoTerminal::clock_t::now() + timeout;
     std::string output;
     std::array<char, 512> chunk {};
     while (terminal.isRunning() and pty::PseudoTerminal::clock_t::now() < deadline) {
         terminal.drainReadyIo();
-        while (const std::size_t n = terminal.readOutput(chunk)) {
-            output.append(chunk.data(), n);
-        }
-        if (terminal.isRunning() and terminal.canWait()) {
-            (void)terminal.waitUntil(deadline);
-        }
+        while (const std::size_t n = terminal.readOutput(chunk)) { output.append(chunk.data(), n); }
+        if (terminal.isRunning() and terminal.canWait()) { (void)terminal.waitUntil(deadline); }
     }
     terminal.drainReadyIo();
-    while (const std::size_t n = terminal.readOutput(chunk)) {
-        output.append(chunk.data(), n);
-    }
+    while (const std::size_t n = terminal.readOutput(chunk)) { output.append(chunk.data(), n); }
     return output;
 }
 
@@ -108,8 +99,7 @@ TEST(PseudoTerminalApi, ValidatesOptionsAndFitsPmrBudget)
     ASSERT_FALSE(req.isEmpty());
 
     std::vector<std::byte> arena_storage(req.getSizeBytes() + req.getAlignment());
-    std::pmr::monotonic_buffer_resource arena {
-        arena_storage.data(), arena_storage.size(), std::pmr::null_memory_resource()};
+    std::pmr::monotonic_buffer_resource arena {arena_storage.data(), arena_storage.size(), std::pmr::null_memory_resource()};
     options.setMemoryResource(arena);
 
     auto expected_terminal = pty::make_pseudo_terminal(options);
@@ -129,13 +119,9 @@ TEST(PseudoTerminalApi, SpawnCapturesBufferedOutputAndSignalsWakeTargets)
     AtomicWakeTarget exit_wake {};
 
     pty::PseudoTerminalOptions options;
-    options
-        .setInitialSize({80u, 24u})
-        .setWakeTarget(pty::WakeTargetKind::eOutput, output_wake)
-        .setWakeTarget(pty::WakeTargetKind::eExit, exit_wake);
+    options.setInitialSize({80u, 24u}).setWakeTarget(pty::WakeTargetKind::eOutput, output_wake).setWakeTarget(pty::WakeTargetKind::eExit, exit_wake);
 
-    auto expected_terminal = pty::make_pseudo_terminal(
-        pty::make_shell_command_options("echo LCF_PTY_TOKEN_12345"), options);
+    auto expected_terminal = pty::make_pseudo_terminal(pty::make_shell_command_options("echo LCF_PTY_TOKEN_12345"), options);
     ASSERT_TRUE(expected_terminal.has_value()) << expected_terminal.error().message();
     pty::PseudoTerminal terminal = std::move(*expected_terminal);
 
@@ -187,9 +173,7 @@ TEST(PseudoTerminalApi, OutputCallbackAndNonZeroExitCode)
     const auto deadline = pty::PseudoTerminal::clock_t::now() + std::chrono::seconds(5);
     while (not exited.load(std::memory_order_acquire) and pty::PseudoTerminal::clock_t::now() < deadline) {
         terminal.drainReadyIo();
-        if (not exited.load(std::memory_order_acquire) and terminal.canWait()) {
-            (void)terminal.waitUntil(deadline);
-        }
+        if (not exited.load(std::memory_order_acquire) and terminal.canWait()) { (void)terminal.waitUntil(deadline); }
     }
     terminal.drainReadyIo();
 
@@ -259,11 +243,9 @@ TEST(PseudoTerminalApi, SmallOutputBufferAppliesBackpressureWithoutDataLoss)
     pty::PseudoTerminal terminal = std::move(*expected_terminal);
 
 #if defined(_WIN32)
-    const auto opts = pty::make_shell_command_options(
-        "for /L %i in (1,1,20) do @echo LINE_%i_ABCDEFGHIJKLMNOPQRSTUVWXYZ");
+    const auto opts = pty::make_shell_command_options("for /L %i in (1,1,20) do @echo LINE_%i_ABCDEFGHIJKLMNOPQRSTUVWXYZ");
 #else
-    const auto opts = pty::make_shell_command_options(
-        "i=1; while [ $i -le 20 ]; do echo LINE_${i}_ABCDEFGHIJKLMNOPQRSTUVWXYZ; i=$((i+1)); done");
+    const auto opts = pty::make_shell_command_options("i=1; while [ $i -le 20 ]; do echo LINE_${i}_ABCDEFGHIJKLMNOPQRSTUVWXYZ; i=$((i+1)); done");
 #endif
     ASSERT_EQ(terminal.spawn(opts), std::error_code {});
 
@@ -277,14 +259,10 @@ TEST(PseudoTerminalApi, SmallOutputBufferAppliesBackpressureWithoutDataLoss)
             output.append(small_chunk.data(), n);
             continue;
         }
-        if (terminal.isRunning() and terminal.canWait()) {
-            (void)terminal.waitUntil(deadline);
-        }
+        if (terminal.isRunning() and terminal.canWait()) { (void)terminal.waitUntil(deadline); }
     }
     terminal.drainReadyIo();
-    while (const std::size_t n = terminal.readOutput(small_chunk)) {
-        output.append(small_chunk.data(), n);
-    }
+    while (const std::size_t n = terminal.readOutput(small_chunk)) { output.append(small_chunk.data(), n); }
 
     const std::string plain = strip_ansi_sequences(output);
     EXPECT_NE(plain.find("LINE_1_ABCDEFGHIJKLMNOPQRSTUVWXYZ"), std::string::npos) << plain;
@@ -379,10 +357,7 @@ TEST(PseudoTerminalApi, InterruptSignalAndUnsetEnvironment)
 #else
     pty::SpawnOptions env_opts = pty::make_shell_command_options("echo A=[$LCF_KEEP] B=[$LCF_DROP]");
 #endif
-    env_opts
-        .setEnvironment("LCF_KEEP", "YES")
-        .setEnvironment("LCF_DROP", "NO")
-        .unsetEnvironment("LCF_DROP");
+    env_opts.setEnvironment("LCF_KEEP", "YES").setEnvironment("LCF_DROP", "NO").unsetEnvironment("LCF_DROP");
     ASSERT_EQ(terminal.spawn(env_opts), std::error_code {});
     const std::string env_plain = strip_ansi_sequences(run_until_exit_buffered(terminal));
     EXPECT_NE(env_plain.find("A=[YES]"), std::string::npos) << env_plain;

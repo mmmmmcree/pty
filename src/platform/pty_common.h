@@ -21,12 +21,8 @@ struct PtyCallbacks
 {
     using output_fn_t = std::size_t(*)(void *, std::string_view) noexcept;
     using exit_fn_t = void(*)(void *, ExitStatus) noexcept;
-
-    std::size_t emitOutput(std::string_view chunk) const noexcept
-    { return m_on_output ? m_on_output(m_context_p, chunk) : chunk.size(); }
-
-    void emitExit(ExitStatus status) const noexcept
-    { if (m_on_exit) { m_on_exit(m_context_p, status); } }
+    std::size_t emitOutput(std::string_view chunk) const noexcept { return m_on_output ? m_on_output(m_context_p, chunk) : chunk.size(); }
+    void emitExit(ExitStatus status) const noexcept { if (m_on_exit) { m_on_exit(m_context_p, status); } }
 
     void * m_context_p = nullptr;
     output_fn_t m_on_output = nullptr;
@@ -40,10 +36,7 @@ struct SpawnResult
 };
 
 template <std::integral TimeoutRep>
-TimeoutRep compute_wait_timeout_ms(
-    std::optional<std::chrono::steady_clock::time_point> deadline,
-    TimeoutRep infinite_value,
-    std::int64_t max_finite_ms) noexcept
+TimeoutRep compute_wait_timeout_ms(std::optional<std::chrono::steady_clock::time_point> deadline, TimeoutRep infinite_value, std::int64_t max_finite_ms) noexcept
 {
     if (not deadline.has_value()) { return infinite_value; }
     const auto now = std::chrono::steady_clock::now();

@@ -59,12 +59,9 @@ public:
     void requestStop() noexcept;
     void clearStopRequest() noexcept { m_stop_requested.store(false, std::memory_order_release); }
     bool isStopRequested() const noexcept { return m_stop_requested.load(std::memory_order_acquire); }
-    PseudoTerminalFlags getFlags() const noexcept
-    { return static_cast<PseudoTerminalFlags>(m_flags.load(std::memory_order_acquire)); }
-    void addFlags(PseudoTerminalFlags flags) noexcept
-    { m_flags.fetch_or(std::to_underlying(flags), std::memory_order_acq_rel); }
-    void removeFlags(PseudoTerminalFlags flags) noexcept
-    { m_flags.fetch_and(static_cast<std::uint8_t>(~std::to_underlying(flags)), std::memory_order_acq_rel); }
+    PseudoTerminalFlags getFlags() const noexcept { return static_cast<PseudoTerminalFlags>(m_flags.load(std::memory_order_acquire)); }
+    void addFlags(PseudoTerminalFlags flags) noexcept { m_flags.fetch_or(std::to_underlying(flags), std::memory_order_acq_rel); }
+    void removeFlags(PseudoTerminalFlags flags) noexcept { m_flags.fetch_and(static_cast<std::uint8_t>(~std::to_underlying(flags)), std::memory_order_acq_rel); }
     void setWakeTarget(WakeTargetKind wake_target_kind, AnyWakeableRef wake_target) noexcept;
     void setOutputCallback(output_callback_t callback) noexcept;
     void setExitCallback(exit_callback_t callback) noexcept;
@@ -108,8 +105,7 @@ constexpr SpawnFlags k_all_spawn_flags = SpawnFlags::eClearEnvironment;
 
 constexpr bool has_valid_options(const PseudoTerminalOptions & options) noexcept
 {
-    return options.getOutputBufferBytes() > 0u and options.getOutputBufferBytes() <= UINT32_MAX and
-        options.getInitialSize().isValid() and has_flags(k_all_pseudo_terminal_flags, options.getFlags());
+    return options.getOutputBufferBytes() > 0u and options.getOutputBufferBytes() <= UINT32_MAX and options.getInitialSize().isValid() and has_flags(k_all_pseudo_terminal_flags, options.getFlags());
 }
 
 bool has_valid_spawn_options(const SpawnOptions & options) noexcept
@@ -164,12 +160,9 @@ bool PseudoTerminal::isStopRequested() const noexcept { return this->getImpl().i
 PseudoTerminalFlags PseudoTerminal::getFlags() const noexcept { return this->getImpl().getFlags(); }
 void PseudoTerminal::addFlags(PseudoTerminalFlags flags) noexcept { this->getImpl().addFlags(flags); }
 void PseudoTerminal::removeFlags(PseudoTerminalFlags flags) noexcept { this->getImpl().removeFlags(flags); }
-void PseudoTerminal::setWakeTarget(WakeTargetKind wake_target_kind, AnyWakeableRef wake_target) noexcept
-{ this->getImpl().setWakeTarget(wake_target_kind, wake_target); }
-void PseudoTerminal::setOutputCallback(output_callback_t callback) noexcept
-{ this->getImpl().setOutputCallback(std::move(callback)); }
-void PseudoTerminal::setExitCallback(exit_callback_t callback) noexcept
-{ this->getImpl().setExitCallback(std::move(callback)); }
+void PseudoTerminal::setWakeTarget(WakeTargetKind wake_target_kind, AnyWakeableRef wake_target) noexcept { this->getImpl().setWakeTarget(wake_target_kind, wake_target); }
+void PseudoTerminal::setOutputCallback(output_callback_t callback) noexcept { this->getImpl().setOutputCallback(std::move(callback)); }
+void PseudoTerminal::setExitCallback(exit_callback_t callback) noexcept { this->getImpl().setExitCallback(std::move(callback)); }
 PseudoTerminalSnapshot PseudoTerminal::getSnapshot() const noexcept { return this->getImpl().getSnapshot(); }
 
 SpawnOptions make_shell_command_options(std::string_view command_line, std::string_view working_directory)
@@ -198,8 +191,7 @@ std::expected<PseudoTerminal, std::error_code> make_pseudo_terminal(const Pseudo
     return terminal;
 }
 
-std::expected<PseudoTerminal, std::error_code> make_pseudo_terminal(
-    const SpawnOptions & spawn_options, const PseudoTerminalOptions & options) noexcept
+std::expected<PseudoTerminal, std::error_code> make_pseudo_terminal(const SpawnOptions & spawn_options, const PseudoTerminalOptions & options) noexcept
 {
     auto expected_terminal = make_pseudo_terminal(options);
     if (not expected_terminal) { return expected_terminal; }
@@ -211,8 +203,7 @@ template <>
 StorageRequirements storage_requirements_of<PseudoTerminal>(const PseudoTerminalOptions & options) noexcept
 {
     if (not details::has_valid_options(options)) { return {}; }
-    return storage_requirements_of<details::PseudoTerminalImpl>() +
-        details::ByteRing::getStorageRequirements(options.getOutputBufferBytes());
+    return storage_requirements_of<details::PseudoTerminalImpl>() + details::ByteRing::getStorageRequirements(options.getOutputBufferBytes());
 }
 
 } // namespace lcf::pty
@@ -264,9 +255,7 @@ void PseudoTerminalImpl::close() noexcept
     m_backend.close(this->getFlags(), m_control_mutex);
     {
         std::scoped_lock lock {m_state_mutex};
-        if (m_state == PseudoTerminalState::eRunning) {
-            m_state = PseudoTerminalState::eIdle;
-        }
+        if (m_state == PseudoTerminalState::eRunning) { m_state = PseudoTerminalState::eIdle; }
         m_process_id = 0u;
         m_eof = true;
     }
@@ -294,9 +283,7 @@ std::uint64_t PseudoTerminalImpl::getProcessId() const noexcept
 std::error_code PseudoTerminalImpl::write(std::string_view utf8_bytes) noexcept
 {
     std::scoped_lock lock {m_control_mutex};
-    if (utf8_bytes.empty()) {
-        return this->isRunning() ? std::error_code {} : make_error_code(errc::not_running);
-    }
+    if (utf8_bytes.empty()) { return this->isRunning() ? std::error_code {} : make_error_code(errc::not_running); }
     const std::error_code ec = m_backend.write(utf8_bytes);
     if (not ec) { m_total_bytes_written.fetch_add(utf8_bytes.size(), std::memory_order_relaxed); }
     return ec;
@@ -384,15 +371,11 @@ bool PseudoTerminalImpl::drainReadyIo() noexcept
 }
 
 std::error_code PseudoTerminalImpl::wait() noexcept { return this->waitImpl(std::nullopt); }
-
-std::error_code PseudoTerminalImpl::waitUntil(clock_t::time_point deadline) noexcept
-{ return this->waitImpl(deadline); }
+std::error_code PseudoTerminalImpl::waitUntil(clock_t::time_point deadline) noexcept { return this->waitImpl(deadline); }
 
 bool PseudoTerminalImpl::canWait() const noexcept
 {
-    return not this->isStopRequested() and
-        not m_wake_pending.load(std::memory_order_acquire) and
-        not m_backend.hasPendingIo(this->canAcceptOutput());
+    return not this->isStopRequested() and not m_wake_pending.load(std::memory_order_acquire) and not m_backend.hasPendingIo(this->canAcceptOutput());
 }
 
 void PseudoTerminalImpl::wake() noexcept
@@ -462,9 +445,7 @@ void PseudoTerminalImpl::notifyWakeTarget() const noexcept
 
 std::size_t PseudoTerminalImpl::availableOutputCapacity() const noexcept
 {
-    if (m_has_output_callback.load(std::memory_order_acquire)) {
-        return std::numeric_limits<std::size_t>::max();
-    }
+    if (m_has_output_callback.load(std::memory_order_acquire)) { return std::numeric_limits<std::size_t>::max(); }
     std::shared_lock lock {m_state_mutex};
     return m_output_ring.freeSpace();
 }
@@ -518,9 +499,7 @@ void PseudoTerminalImpl::handleExit(ExitStatus status) noexcept
     } catch (...) {
         callback = {};
     }
-    if (callback) {
-        try { callback(status); } catch (...) {}
-    }
+    if (callback) { try { callback(status); } catch (...) {} }
 
     this->notifyWakeTarget<WakeTargetKind::eExit>();
     this->notifyWakeTarget<WakeTargetKind::eOutput>();
@@ -531,9 +510,7 @@ std::error_code PseudoTerminalImpl::waitImpl(std::optional<clock_t::time_point> 
     if (this->isStopRequested()) { return {}; }
     m_backend.resetWake();
     const bool can_accept = this->canAcceptOutput();
-    if (m_wake_pending.exchange(false, std::memory_order_acq_rel) or m_backend.hasPendingIo(can_accept)) {
-        return {};
-    }
+    if (m_wake_pending.exchange(false, std::memory_order_acq_rel) or m_backend.hasPendingIo(can_accept)) { return {}; }
     const auto wait_result = m_backend.wait(deadline, can_accept);
     if (not wait_result) { return wait_result.error(); }
     if (*wait_result) {

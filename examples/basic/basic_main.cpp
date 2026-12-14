@@ -32,10 +32,7 @@ int main()
     WakeCounter exit_wake {};
 
     pty::PseudoTerminalOptions options;
-    options
-        .setInitialSize({100u, 30u})
-        .setWakeTarget(pty::WakeTargetKind::eOutput, output_wake)
-        .setWakeTarget(pty::WakeTargetKind::eExit, exit_wake);
+    options.setInitialSize({100u, 30u}).setWakeTarget(pty::WakeTargetKind::eOutput, output_wake).setWakeTarget(pty::WakeTargetKind::eExit, exit_wake);
 
     auto expected_terminal = pty::make_pseudo_terminal(options);
     if (not expected_terminal) {
@@ -66,12 +63,9 @@ int main()
 
     std::thread io_driver([&terminal, &exited] {
         const auto deadline = pty::PseudoTerminal::clock_t::now() + std::chrono::seconds(5);
-        while (not terminal.isStopRequested() and not exited.load(std::memory_order_acquire) and
-            pty::PseudoTerminal::clock_t::now() < deadline) {
+        while (not terminal.isStopRequested() and not exited.load(std::memory_order_acquire) and pty::PseudoTerminal::clock_t::now() < deadline) {
             terminal.drainReadyIo();
-            if (not exited.load(std::memory_order_acquire) and terminal.canWait()) {
-                (void)terminal.waitUntil(deadline);
-            }
+            if (not exited.load(std::memory_order_acquire) and terminal.canWait()) { (void)terminal.waitUntil(deadline); }
         }
         terminal.drainReadyIo();
     });
@@ -81,11 +75,7 @@ int main()
     const pty::PseudoTerminalSnapshot snapshot = terminal.getSnapshot();
     std::cout << std::format(
         "Captured {} bytes (output wakes={}, exit wakes={}, size={}x{}):\n",
-        snapshot.getTotalBytesRead(),
-        output_wake.m_count.load(std::memory_order_relaxed),
-        exit_wake.m_count.load(std::memory_order_relaxed),
-        snapshot.getSize().getCols(),
-        snapshot.getSize().getRows());
+        snapshot.getTotalBytesRead(), output_wake.m_count.load(std::memory_order_relaxed), exit_wake.m_count.load(std::memory_order_relaxed), snapshot.getSize().getCols(), snapshot.getSize().getRows());
     {
         std::scoped_lock lock {output_mutex};
         std::cout << captured << '\n';

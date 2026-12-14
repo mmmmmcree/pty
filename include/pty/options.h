@@ -8,7 +8,6 @@
 #include <pty/utils/AnyWakeableRef.h>
 
 #include <array>
-#include <cassert>
 #include <cstddef>
 #include <memory>
 #include <memory_resource>
@@ -39,13 +38,12 @@ public:
     constexpr Self & addFlags(PseudoTerminalFlags flags) noexcept { m_flags |= flags; return *this; }
     constexpr Self & setWakeTarget(WakeTargetKind wake_target_kind, AnyWakeableRef wake_target) noexcept
     {
-        const std::size_t index = std::to_underlying(wake_target_kind);
-        assert(index < m_wake_targets.size());
-        m_wake_targets[index] = wake_target;
+        if (const std::size_t index = std::to_underlying(wake_target_kind); index < m_wake_targets.size()) {
+            m_wake_targets[index] = wake_target;
+        }
         return *this;
     }
-    constexpr Self & setMemoryResource(std::pmr::memory_resource & resource) noexcept
-    { m_memory_resource_p = std::addressof(resource); return *this; }
+    constexpr Self & setMemoryResource(std::pmr::memory_resource & resource) noexcept { m_memory_resource_p = std::addressof(resource); return *this; }
 public:
     constexpr std::size_t getOutputBufferBytes() const noexcept { return m_output_buffer_bytes; }
     constexpr TerminalSize getInitialSize() const noexcept { return m_initial_size; }
@@ -53,11 +51,9 @@ public:
     constexpr AnyWakeableRef getWakeTarget(WakeTargetKind wake_target_kind) const noexcept
     {
         const std::size_t index = std::to_underlying(wake_target_kind);
-        assert(index < m_wake_targets.size());
-        return m_wake_targets[index];
+        return (index < m_wake_targets.size()) ? m_wake_targets[index] : AnyWakeableRef {};
     }
-    std::pmr::memory_resource & getMemoryResource() const noexcept
-    { return m_memory_resource_p ? *m_memory_resource_p : *std::pmr::get_default_resource(); }
+    std::pmr::memory_resource & getMemoryResource() const noexcept { return m_memory_resource_p ? *m_memory_resource_p : *std::pmr::get_default_resource(); }
 private:
     std::size_t m_output_buffer_bytes = config::k_default_output_buffer_bytes;
     TerminalSize m_initial_size {.m_cols = config::k_default_cols, .m_rows = config::k_default_rows};
@@ -88,16 +84,8 @@ public:
     }
     Self & clearArgs() noexcept { m_args.clear(); return *this; }
     Self & setWorkingDirectory(std::string_view working_directory) { m_working_directory.assign(working_directory); return *this; }
-    Self & setEnvironment(std::string_view name, std::string_view value)
-    {
-        m_environment_entries.push_back(EnvironmentEntry {.m_name = std::string {name}, .m_value = std::string {value}});
-        return *this;
-    }
-    Self & unsetEnvironment(std::string_view name)
-    {
-        m_environment_entries.push_back(EnvironmentEntry {.m_name = std::string {name}, .m_value = std::nullopt});
-        return *this;
-    }
+    Self & setEnvironment(std::string_view name, std::string_view value) { m_environment_entries.push_back(EnvironmentEntry {.m_name = std::string {name}, .m_value = std::string {value}}); return *this; }
+    Self & unsetEnvironment(std::string_view name) { m_environment_entries.push_back(EnvironmentEntry {.m_name = std::string {name}, .m_value = std::nullopt}); return *this; }
     Self & clearEnvironmentEntries() noexcept { m_environment_entries.clear(); return *this; }
     constexpr Self & addFlags(SpawnFlags flags) noexcept { m_flags |= flags; return *this; }
     constexpr Self & setSize(TerminalSize size) noexcept { m_size = size; return *this; }
@@ -117,7 +105,6 @@ private:
     std::optional<TerminalSize> m_size {};
 };
 
-[[nodiscard]] LCF_PTY_API SpawnOptions make_shell_command_options(
-    std::string_view command_line, std::string_view working_directory = {});
+[[nodiscard]] LCF_PTY_API SpawnOptions make_shell_command_options(std::string_view command_line, std::string_view working_directory = {});
 
 } // namespace lcf::pty
