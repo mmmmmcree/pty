@@ -1,0 +1,16 @@
+{
+    "dependencies": {
+        "googletest": {
+            "package": "GTest",
+            "target": "GTest::gtest_main",
+            "git_repository": "https://github.com/google/googletest.git",
+            "git_tag": "v1.17.0",
+            "git_shallow": true,
+            "cmake_vars": {
+                "BUILD_GMOCK": false,
+                "INSTALL_GTEST": false,
+                "gtest_force_shared_crt": true
+            }
+        }
+    }
+}

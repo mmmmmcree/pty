@@ -1,0 +1,28 @@
+# lcf::pty
+
+Zero-third-party-dependency C++23 headless pseudo-terminal (ConPTY / POSIX PTY) library (`LCFPty::pty`, module `lcf.pty`) for spawning and driving interactive child processes with external event-loop integration.
+
+## Features
+
+- **Zero external dependencies, zero internal threads**: Pure C++23 + minimal private OS APIs (Win32 ConPTY + Overlapped Named Pipes + `WaitForMultipleObjects`, POSIX `posix_openpt` + `poll` with `eventfd` when detected by CMake or a self-pipe otherwise). No windowing, rendering, or terminal-grid dependencies in the core library.
+- **Externally driven I/O draining & wake interface**: Exposes `drainReadyIo()`, `wait()`, `waitUntil(deadline)`, `canWait()`, `wake()` (`wakeable_c<PseudoTerminal>`), `requestStop()`, `clearStopRequest()`, `setWakeTarget()`, and `getSnapshot()` so host threads or event loops drive PTY I/O without spawning internal threads.
+- **Callback or backpressure-safe buffered output**: Consume raw UTF-8/VT output streams via `setOutputCallback()` for zero-copy streaming or via `readOutput()` backed by a fixed-capacity PMR circular buffer (`ByteRing`) with automatic backpressure and exact `storage_requirements_of<PseudoTerminal>(options)`.
+- **Full process control & TTY semantics**: Supports `TerminalSize` negotiation (`resize`), custom working directories, environment variable overrides (`setEnvironment`, `unsetEnvironment`, `SpawnFlags::eClearEnvironment`), interactive input (`write`, `writeLine`), control signals (`ControlSignal::eInterrupt`, `eEof`, `eSuspend`, `eTerminate`, `eKill`), exit code / signal reporting, and clean session teardown or reuse.
+- **Cross-platform shell convenience**: Provides `make_shell_command_options(command_line, working_directory)` targeting `cmd.exe /d /s /c` on Windows and `/bin/sh -c` on POSIX.
+
+## Resource and threading contracts
+
+- Use `storage_requirements_of<PseudoTerminal>(options)` for PMR construction budgeting. Transient OS spawn buffers and user callbacks (`std::function` copies) may allocate independently.
+- Serialize `spawn`, `close`, `drainReadyIo`, `wait`, `waitUntil`, and destruction on one I/O owner. `write`, `writeLine`, `sendSignal`, `resize`, `readOutput`, `wake`, `requestStop`, `getSnapshot`, and callback registration are safe to invoke concurrently from other threads.
+- Keep non-owning wake targets (`AnyWakeableRef`) alive until all in-flight notifications finish or clear them before destruction.
+
+## Build, Examples & Sandbox
+
+```bash
+cmake --preset clang -DLCF_PTY_USE_MODULES=ON
+cmake --build build/clang --config Debug --target pty pty_examples pty_sandbox
+cmake --build build/clang --config Debug --target pty_verify_run
+```
+
+- `sandbox/sandbox.cpp` registers `pty_sandbox` (smoke test / quick scratchpad, built by default).
+- `examples/basic/basic_main.cpp` registers `pty_example_basic` (zero-dependency headless pseudo-terminal example demonstrating external I/O driving, streaming output callbacks, wake counters, and exit status reporting).
