@@ -75,7 +75,11 @@ int main()
     const pty::PseudoTerminalSnapshot snapshot = terminal.getSnapshot();
     std::cout << std::format(
         "Captured {} bytes (output wakes={}, exit wakes={}, size={}x{}):\n",
-        snapshot.getTotalBytesRead(), output_wake.m_count.load(std::memory_order_relaxed), exit_wake.m_count.load(std::memory_order_relaxed), snapshot.getSize().getCols(), snapshot.getSize().getRows());
+        snapshot.getTotalBytesRead(),
+        output_wake.m_count.load(std::memory_order_relaxed),
+        exit_wake.m_count.load(std::memory_order_relaxed),
+        snapshot.getSize().getCols(),
+        snapshot.getSize().getRows());
     {
         std::scoped_lock lock {output_mutex};
         std::cout << captured << '\n';
