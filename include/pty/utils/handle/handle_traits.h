@@ -56,8 +56,9 @@ consteval bool check_dereferenceable_flag() noexcept
 {
     if constexpr (has_is_dereferenceable_c<Traits>) {
         return (not static_cast<bool>(Traits::is_dereferenceable)) or is_dereferenceable_pointer_v<Handle>;
+    } else {
+        return true;
     }
-    return true;
 }
 
 template <typename Handle, typename Traits>
@@ -148,7 +149,7 @@ template <typename Handle, typename Traits>
 consteval bool is_dereferenceable_handle() noexcept
 {
     if constexpr (has_is_dereferenceable_c<Traits>) { return static_cast<bool>(Traits::is_dereferenceable); }
-    return is_dereferenceable_pointer_v<Handle>;
+    else { return is_dereferenceable_pointer_v<Handle>; }
 }
 
 template <typename Handle, typename Traits>
@@ -158,7 +159,7 @@ template <typename Handle, typename Traits>
 consteval bool is_nullable_handle() noexcept
 {
     if constexpr (has_is_nullable_c<Traits>) { return static_cast<bool>(Traits::is_nullable); }
-    return std::is_pointer_v<Handle> or std::constructible_from<Handle, std::nullptr_t>;
+    else { return std::is_pointer_v<Handle> or std::constructible_from<Handle, std::nullptr_t>; }
 }
 
 template <typename Handle, typename Traits>
@@ -168,7 +169,7 @@ template <typename Handle, typename Traits>
 constexpr bool is_valid_handle(const Handle & handle) noexcept
 {
     if constexpr (has_nothrow_is_valid_c<Handle, Traits>) { return static_cast<bool>(Traits::is_valid(handle)); }
-    return handle != Traits::invalid();
+    else { return handle != Traits::invalid(); }
 }
 
 template <typename From, typename To>
