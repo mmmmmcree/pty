@@ -17,6 +17,8 @@
 
 namespace lcf::pty::details {
 
+void configure_shell_command(SpawnOptions & options, std::string_view command_line);
+
 class PseudoTerminalBackend
 {
 public:

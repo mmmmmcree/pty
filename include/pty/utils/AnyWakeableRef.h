@@ -9,33 +9,32 @@
 #include <type_traits>
 
 LCF_PTY_EXPORT
-namespace lcf::pty {
+namespace lcf::pty::utils {
 
-// Non-owning type-erased wake target; must outlive PseudoTerminal or be cleared before destruction.
+// Non-owning: the borrowed target must outlive PseudoTerminal or be cleared before destruction.
 class AnyWakeableRef
 {
 public:
-    ~AnyWakeableRef() noexcept = default;
+    constexpr ~AnyWakeableRef() noexcept = default;
     constexpr AnyWakeableRef() noexcept = default;
     constexpr AnyWakeableRef(std::nullptr_t) noexcept {}
+    template <wakeable_c Wakeable>
+    requires (not std::same_as<std::remove_cv_t<Wakeable>, AnyWakeableRef>) and (not std::is_const_v<Wakeable>)
+    constexpr AnyWakeableRef(Wakeable & wakeable) noexcept :
+        m_wakeable_p(std::addressof(wakeable)),
+        m_wake_f([](void * wakeable_p) noexcept { static_cast<Wakeable *>(wakeable_p)->wake(); }) {}
     constexpr AnyWakeableRef(const AnyWakeableRef &) noexcept = default;
     constexpr AnyWakeableRef(AnyWakeableRef &&) noexcept = default;
     constexpr AnyWakeableRef & operator=(const AnyWakeableRef &) noexcept = default;
     constexpr AnyWakeableRef & operator=(AnyWakeableRef &&) noexcept = default;
-    template <wakeable_c Target>
-    requires (not std::same_as<std::remove_cv_t<Target>, AnyWakeableRef>) and (not std::is_const_v<Target>)
-    AnyWakeableRef(Target & target) noexcept :
-        m_object_p(std::addressof(target)),
-        m_wake_fn([](void * object_p) noexcept { static_cast<Target *>(object_p)->wake(); }) {}
-public:
-    constexpr explicit operator bool() const noexcept { return m_object_p != nullptr and m_wake_fn != nullptr; }
+    constexpr explicit operator bool() const noexcept { return m_wake_f != nullptr; }
     constexpr bool operator==(const AnyWakeableRef &) const noexcept = default;
-    void wake() const noexcept { if (*this) { m_wake_fn(m_object_p); } }
-    constexpr void reset() noexcept { m_object_p = nullptr; m_wake_fn = nullptr; }
+public:
+    constexpr void reset() noexcept { m_wakeable_p = nullptr; m_wake_f = nullptr; }
+    void wake() const noexcept { if (*this) { m_wake_f(m_wakeable_p); } }
 private:
-    using wake_fn_t = void(*)(void *) noexcept;
-    void * m_object_p = nullptr;
-    wake_fn_t m_wake_fn = nullptr;
+    void * m_wakeable_p = nullptr;
+    void (*m_wake_f)(void *) noexcept = nullptr;
 };
 
-} // namespace lcf::pty
+} // namespace lcf::pty::utils

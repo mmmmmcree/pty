@@ -2,11 +2,11 @@
 
 #include <pty/config/macros.h>
 #include <pty/declarations/enums.h>
-#include <pty/utils/enum_flags.h>
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -18,11 +18,12 @@ struct TerminalSize
 {
     constexpr std::uint16_t getCols() const noexcept { return m_cols; }
     constexpr std::uint16_t getRows() const noexcept { return m_rows; }
-    constexpr bool isValid() const noexcept { return m_cols > 0u and m_rows > 0u; }
+    constexpr bool isEmpty() const noexcept { return m_cols == 0u or m_rows == 0u; }
+    constexpr bool isValid() const noexcept { return not this->isEmpty(); }
     constexpr bool operator==(const TerminalSize &) const noexcept = default;
 
-    std::uint16_t m_cols = 80u;
-    std::uint16_t m_rows = 24u;
+    std::uint16_t m_cols = 0u;
+    std::uint16_t m_rows = 0u;
 };
 
 struct ExitStatus
@@ -84,10 +85,11 @@ struct StorageRequirements
     constexpr StorageRequirements & operator+=(StorageRequirements right) noexcept
     {
         if (right.m_size_bytes == 0u) { return *this; }
+        constexpr std::size_t k_max_size = std::numeric_limits<std::size_t>::max();
         const std::size_t alignment = std::max<std::size_t>(right.m_alignment, 1u);
         const std::size_t padding = (alignment - m_size_bytes % alignment) % alignment;
-        const std::size_t available = SIZE_MAX - m_size_bytes;
-        if (padding > available or right.m_size_bytes > available - padding) { m_size_bytes = SIZE_MAX; }
+        const std::size_t available = k_max_size - m_size_bytes;
+        if (padding > available or right.m_size_bytes > available - padding) { m_size_bytes = k_max_size; }
         else { m_size_bytes += padding + right.m_size_bytes; }
         m_alignment = std::max(m_alignment, alignment);
         return *this;
@@ -96,6 +98,8 @@ struct StorageRequirements
     constexpr std::size_t getAlignment() const noexcept { return m_alignment; }
     constexpr bool isEmpty() const noexcept { return m_size_bytes == 0u; }
     constexpr bool operator==(const StorageRequirements &) const noexcept = default;
+    friend constexpr StorageRequirements operator+(StorageRequirements left, StorageRequirements right) noexcept
+    { return left += right; }
 
     std::size_t m_size_bytes = 0;
     std::size_t m_alignment = 1;

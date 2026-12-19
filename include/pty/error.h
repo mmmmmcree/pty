@@ -25,9 +25,9 @@ enum class errc : int
     unsupported,
 };
 
-LCF_PTY_API const std::error_category & pty_category() noexcept;
+LCF_PTY_API const std::error_category & error_category() noexcept;
 
-inline std::error_code make_error_code(errc code) noexcept { return {std::to_underlying(code), pty_category()}; }
+inline std::error_code make_error_code(errc code) noexcept { return {std::to_underlying(code), error_category()}; }
 
 } // namespace lcf::pty
 

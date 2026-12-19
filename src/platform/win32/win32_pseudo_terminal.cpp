@@ -1,12 +1,14 @@
 #include "platform/PseudoTerminalBackend.h"
 
 #include <pty/error.h>
+#include <pty/utils/enum_flags.h>
+#include <pty/utils/handle/adopt_out.h>
 
 #include <algorithm>
 #include <array>
 #include <bit>
-#include <cwctype>
 #include <expected>
+#include <limits>
 #include <map>
 #include <mutex>
 #include <span>
@@ -34,26 +36,30 @@ using CreatePseudoConsoleFn = HRESULT(WINAPI *)(COORD, HANDLE, HANDLE, DWORD, Co
 using ResizePseudoConsoleFn = HRESULT(WINAPI *)(ConPtyHandle, COORD);
 using ClosePseudoConsoleFn = void(WINAPI *)(ConPtyHandle);
 
+struct Win32EnvStringsTraits
+{
+    static void destroy(wchar_t * block_p) noexcept { FreeEnvironmentStringsW(block_p); }
+};
+
+using UniqueEnvStrings = utils::UniqueHandle<wchar_t *, Win32EnvStringsTraits>;
+
 struct ConPtyApi
 {
-    bool isAvailable() const noexcept { return m_create != nullptr and m_resize != nullptr and m_close != nullptr; }
+    bool isAvailable() const noexcept { return m_create_f != nullptr and m_resize_f != nullptr and m_close_f != nullptr; }
 
-    CreatePseudoConsoleFn m_create = nullptr;
-    ResizePseudoConsoleFn m_resize = nullptr;
-    ClosePseudoConsoleFn m_close = nullptr;
+    CreatePseudoConsoleFn m_create_f = nullptr;
+    ResizePseudoConsoleFn m_resize_f = nullptr;
+    ClosePseudoConsoleFn m_close_f = nullptr;
 };
 
 struct CaseInsensitiveWideLess
 {
     bool operator()(const std::wstring & lhs, const std::wstring & rhs) const noexcept
     {
-        const std::size_t count = std::min(lhs.size(), rhs.size());
-        for (std::size_t i = 0u; i < count; ++i) {
-            const wint_t a = std::towlower(lhs[i]);
-            const wint_t b = std::towlower(rhs[i]);
-            if (a != b) { return a < b; }
-        }
-        return lhs.size() < rhs.size();
+        if (lhs.empty() or rhs.empty()) { return lhs.size() < rhs.size(); }
+        return CompareStringOrdinal(
+            lhs.data(), static_cast<int>(lhs.size()),
+            rhs.data(), static_cast<int>(rhs.size()), TRUE) == CSTR_LESS_THAN;
     }
 };
 
@@ -65,9 +71,9 @@ const ConPtyApi & get_conpty_api() noexcept
         ConPtyApi api {};
         const HMODULE kernel32 = GetModuleHandleW(L"kernel32.dll");
         if (not kernel32) { return api; }
-        api.m_create = std::bit_cast<CreatePseudoConsoleFn>(GetProcAddress(kernel32, "CreatePseudoConsole"));
-        api.m_resize = std::bit_cast<ResizePseudoConsoleFn>(GetProcAddress(kernel32, "ResizePseudoConsole"));
-        api.m_close = std::bit_cast<ClosePseudoConsoleFn>(GetProcAddress(kernel32, "ClosePseudoConsole"));
+        api.m_create_f = std::bit_cast<CreatePseudoConsoleFn>(GetProcAddress(kernel32, "CreatePseudoConsole"));
+        api.m_resize_f = std::bit_cast<ResizePseudoConsoleFn>(GetProcAddress(kernel32, "ResizePseudoConsole"));
+        api.m_close_f = std::bit_cast<ClosePseudoConsoleFn>(GetProcAddress(kernel32, "ClosePseudoConsole"));
         return api;
     }();
     return k_api;
@@ -105,10 +111,10 @@ std::expected<std::wstring, std::error_code> utf8_to_wide(std::string_view utf8)
 bool equals_wide_ci(std::wstring_view a, std::wstring_view b) noexcept
 {
     if (a.size() != b.size()) { return false; }
-    for (std::size_t i = 0u; i < a.size(); ++i) {
-        if (std::towlower(a[i]) != std::towlower(b[i])) { return false; }
-    }
-    return true;
+    if (a.empty()) { return true; }
+    return CompareStringOrdinal(
+        a.data(), static_cast<int>(a.size()),
+        b.data(), static_cast<int>(b.size()), TRUE) == CSTR_EQUAL;
 }
 
 bool is_cmd_executable(std::wstring_view program) noexcept
@@ -120,7 +126,7 @@ bool is_cmd_executable(std::wstring_view program) noexcept
 
 bool is_cmd_exec_flag(std::wstring_view arg) noexcept
 {
-    return arg.size() == 2u and arg[0] == L'/' and (std::towlower(arg[1]) == L'c' or std::towlower(arg[1]) == L'k');
+    return equals_wide_ci(arg, L"/c") or equals_wide_ci(arg, L"/k");
 }
 
 void append_quoted_arg(std::wstring & out, std::wstring_view arg)
@@ -185,16 +191,15 @@ std::expected<std::wstring, std::error_code> build_command_line(const SpawnOptio
 
 void load_current_environment(WideEnvMap & env_map)
 {
-    wchar_t * block = GetEnvironmentStringsW();
-    if (not block) { return; }
-    for (const wchar_t * cursor = block; *cursor != L'\0'; ) {
-        const std::wstring_view entry {cursor};
-        cursor += entry.size() + 1u;
+    const UniqueEnvStrings block_uh {utils::adopt_handle, GetEnvironmentStringsW()};
+    if (not block_uh) { return; }
+    for (const wchar_t * cursor_p = block_uh.get(); *cursor_p != L'\0'; ) {
+        const std::wstring_view entry {cursor_p};
+        cursor_p += entry.size() + 1u;
         const std::size_t eq_pos = entry.find(L'=', static_cast<std::size_t>(entry.starts_with(L'=')));
         if (eq_pos == std::wstring_view::npos or eq_pos == 0u) { continue; }
         env_map.insert_or_assign(std::wstring {entry.substr(0u, eq_pos)}, std::wstring {entry.substr(eq_pos + 1u)});
     }
-    FreeEnvironmentStringsW(block);
 }
 
 std::error_code apply_environment_overrides(WideEnvMap & env_map, std::span<const EnvironmentEntry> entries)
@@ -229,7 +234,7 @@ std::wstring serialize_environment_block(const WideEnvMap & env_map)
 
 std::expected<std::optional<std::wstring>, std::error_code> build_environment_block(const SpawnOptions & options) noexcept
 {
-    const bool clear_env = has_flags(options.getFlags(), SpawnFlags::eClearEnvironment);
+    const bool clear_env = utils::has_flags(options.getFlags(), SpawnFlags::eClearEnvironment);
     const auto entries = options.getEnvironmentEntries();
     if (not clear_env and entries.empty()) { return std::optional<std::wstring> {}; }
     try {
@@ -255,7 +260,7 @@ std::error_code write_all_handle(HANDLE handle, std::string_view bytes) noexcept
 
 std::error_code terminate_process_handle(HANDLE process_handle) noexcept
 {
-    if (not Win32KernelHandleTraits::isValid(process_handle)) { return make_error_code(errc::not_running); }
+    if (not Win32KernelHandleTraits::is_valid(process_handle)) { return make_error_code(errc::not_running); }
     if (TerminateProcess(process_handle, 1u)) { return {}; }
     if (WaitForSingleObject(process_handle, 0u) == WAIT_OBJECT_0) { return {}; }
     return last_win32_error(errc::signal_failed);
@@ -263,8 +268,8 @@ std::error_code terminate_process_handle(HANDLE process_handle) noexcept
 
 void terminate_process_on_close(HANDLE process_handle, PseudoTerminalFlags flags) noexcept
 {
-    if (not Win32KernelHandleTraits::isValid(process_handle)) { return; }
-    if (has_flags(flags, PseudoTerminalFlags::eNoTerminateOnClose)) { return; }
+    if (not Win32KernelHandleTraits::is_valid(process_handle)) { return; }
+    if (utils::has_flags(flags, PseudoTerminalFlags::eNoTerminateOnClose)) { return; }
     if (WaitForSingleObject(process_handle, k_close_wait_ms) != WAIT_TIMEOUT) { return; }
     (void)TerminateProcess(process_handle, 1u);
     (void)WaitForSingleObject(process_handle, k_terminate_wait_ms);
@@ -272,10 +277,24 @@ void terminate_process_on_close(HANDLE process_handle, PseudoTerminalFlags flags
 
 struct ScopedAttributeList
 {
-    ~ScopedAttributeList() noexcept { if (m_initialized) { DeleteProcThreadAttributeList(this->get()); } }
+    ScopedAttributeList() noexcept = default;
+    ~ScopedAttributeList() noexcept { this->reset(); }
+    ScopedAttributeList(const ScopedAttributeList &) = delete;
+    ScopedAttributeList & operator=(const ScopedAttributeList &) = delete;
+    ScopedAttributeList(ScopedAttributeList &&) = delete;
+    ScopedAttributeList & operator=(ScopedAttributeList &&) = delete;
+
+    void reset() noexcept
+    {
+        if (m_initialized) {
+            DeleteProcThreadAttributeList(this->get());
+            m_initialized = false;
+        }
+    }
     LPPROC_THREAD_ATTRIBUTE_LIST get() noexcept { return reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(m_storage.data()); }
     std::error_code init(ConPtyHandle pseudo_console) noexcept
     {
+        this->reset();
         SIZE_T required_bytes = 0u;
         (void)InitializeProcThreadAttributeList(nullptr, 1u, 0u, &required_bytes);
         if (required_bytes == 0u) { return last_win32_error(errc::spawn_failed); }
@@ -284,7 +303,9 @@ struct ScopedAttributeList
 
         if (not InitializeProcThreadAttributeList(this->get(), 1u, 0u, &required_bytes)) { return last_win32_error(errc::spawn_failed); }
         m_initialized = true;
-        if (not UpdateProcThreadAttribute(this->get(), 0u, PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, pseudo_console, sizeof(ConPtyHandle), nullptr, nullptr)) { return last_win32_error(errc::spawn_failed); }
+        if (not UpdateProcThreadAttribute(this->get(), 0u, PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, pseudo_console, sizeof(ConPtyHandle), nullptr, nullptr)) {
+            return last_win32_error(errc::spawn_failed);
+        }
         return {};
     }
 
@@ -294,23 +315,29 @@ struct ScopedAttributeList
 
 constexpr COORD to_win32_coord(TerminalSize size) noexcept
 {
+    constexpr auto k_max_coord = static_cast<std::uint16_t>(std::numeric_limits<SHORT>::max());
     return COORD {
-        .X = static_cast<SHORT>(std::min<std::uint16_t>(size.getCols(), 32767u)),
-        .Y = static_cast<SHORT>(std::min<std::uint16_t>(size.getRows(), 32767u)),
+        .X = static_cast<SHORT>(std::min<std::uint16_t>(size.getCols(), k_max_coord)),
+        .Y = static_cast<SHORT>(std::min<std::uint16_t>(size.getRows(), k_max_coord)),
     };
 }
 
 } // namespace
 
-void Win32ConPtyHandleTraits::close(ConPtyHandle handle) noexcept
+void configure_shell_command(SpawnOptions & options, std::string_view command_line)
 {
-    if (const auto & api = get_conpty_api(); api.m_close != nullptr and handle != nullptr) { api.m_close(handle); }
+    options.setProgram("cmd.exe").addArg("/d").addArg("/s").addArg("/c").addArg(command_line);
 }
 
-PseudoTerminalBackend::PseudoTerminalBackend() noexcept { m_native.m_wake_event.reset(CreateEventW(nullptr, TRUE, FALSE, nullptr)); }
+void Win32ConPtyHandleTraits::destroy(ConPtyHandle handle) noexcept
+{
+    if (const auto & api = get_conpty_api(); api.m_close_f != nullptr and handle != nullptr) { api.m_close_f(handle); }
+}
+
+PseudoTerminalBackend::PseudoTerminalBackend() noexcept { m_native.m_wake_event_uh.reset(utils::adopt_handle, CreateEventW(nullptr, TRUE, FALSE, nullptr)); }
 PseudoTerminalBackend::~PseudoTerminalBackend() noexcept = default;
-void PseudoTerminalBackend::signalWake() const noexcept { if (m_native.m_wake_event) { SetEvent(m_native.m_wake_event.get()); } }
-void PseudoTerminalBackend::resetWake() const noexcept { if (m_native.m_wake_event) { ResetEvent(m_native.m_wake_event.get()); } }
+void PseudoTerminalBackend::signalWake() const noexcept { if (m_native.m_wake_event_uh) { SetEvent(m_native.m_wake_event_uh.get()); } }
+void PseudoTerminalBackend::resetWake() const noexcept { if (m_native.m_wake_event_uh) { ResetEvent(m_native.m_wake_event_uh.get()); } }
 
 std::expected<SpawnResult, std::error_code> PseudoTerminalBackend::spawn(const SpawnOptions & options, TerminalSize initial_size, std::mutex & control_mutex) noexcept
 {
@@ -330,22 +357,21 @@ std::expected<SpawnResult, std::error_code> PseudoTerminalBackend::spawn(const S
     auto env_block = build_environment_block(options);
     if (not env_block) { return std::unexpected(env_block.error()); }
 
-    HANDLE raw_in_read = nullptr;
-    HANDLE raw_in_write = nullptr;
-    if (not CreatePipe(&raw_in_read, &raw_in_write, nullptr, k_in_pipe_buffer_bytes)) { return std::unexpected(last_win32_error(errc::spawn_failed)); }
-    UniqueKernelHandle in_read {raw_in_read};
-    UniqueKernelHandle in_write {raw_in_write};
+    UniqueKernelHandle in_read_uh {};
+    UniqueKernelHandle in_write_uh {};
+    if (not CreatePipe(utils::adopt_out(in_read_uh), utils::adopt_out(in_write_uh), nullptr, k_in_pipe_buffer_bytes)) {
+        return std::unexpected(last_win32_error(errc::spawn_failed));
+    }
 
     auto out_pipes = create_overlapped_pipe_pair();
     if (not out_pipes) { return std::unexpected(out_pipes.error()); }
 
-    ConPtyHandle raw_hpcon = nullptr;
-    const HRESULT hr = api.m_create(to_win32_coord(initial_size), in_read.get(), out_pipes->m_write.get(), 0u, &raw_hpcon);
-    if (FAILED(hr) or raw_hpcon == nullptr) { return std::unexpected(hresult_to_error(hr, errc::spawn_failed)); }
-    UniqueConPtyHandle pseudo_console {raw_hpcon};
+    UniqueConPtyHandle pseudo_console_uh {};
+    const HRESULT hr = api.m_create_f(to_win32_coord(initial_size), in_read_uh.get(), out_pipes->m_write_uh.get(), 0u, utils::adopt_out(pseudo_console_uh));
+    if (FAILED(hr) or not pseudo_console_uh) { return std::unexpected(hresult_to_error(hr, errc::spawn_failed)); }
 
     ScopedAttributeList attr_list {};
-    if (const std::error_code ec = attr_list.init(pseudo_console.get())) { return std::unexpected(ec); }
+    if (const std::error_code ec = attr_list.init(pseudo_console_uh.get())) { return std::unexpected(ec); }
 
     STARTUPINFOEXW startup_info {};
     startup_info.StartupInfo.cb = sizeof(STARTUPINFOEXW);
@@ -353,43 +379,43 @@ std::expected<SpawnResult, std::error_code> PseudoTerminalBackend::spawn(const S
     startup_info.lpAttributeList = attr_list.get();
 
     DWORD creation_flags = EXTENDED_STARTUPINFO_PRESENT;
-    void * env_ptr = nullptr;
+    void * env_p = nullptr;
     if (env_block->has_value()) {
         creation_flags |= CREATE_UNICODE_ENVIRONMENT;
-        env_ptr = static_cast<void *>((**env_block).data());
+        env_p = static_cast<void *>((**env_block).data());
     }
-    const wchar_t * cwd_ptr = nullptr;
-    if (not cwd_w.empty()) { cwd_ptr = cwd_w.c_str(); }
+    const wchar_t * cwd_p = nullptr;
+    if (not cwd_w.empty()) { cwd_p = cwd_w.c_str(); }
 
     PROCESS_INFORMATION proc_info {};
-    const BOOL created = CreateProcessW(nullptr, cmdline->data(), nullptr, nullptr, FALSE, creation_flags, env_ptr, cwd_ptr, &startup_info.StartupInfo, &proc_info);
+    const BOOL created = CreateProcessW(nullptr, cmdline->data(), nullptr, nullptr, FALSE, creation_flags, env_p, cwd_p, &startup_info.StartupInfo, &proc_info);
     if (not created) {
         const std::error_code ec = last_win32_error(errc::spawn_failed);
-        out_pipes->m_read.reset();
-        in_write.reset();
+        out_pipes->m_read_uh.reset();
+        in_write_uh.reset();
         return std::unexpected(ec);
     }
 
-    UniqueKernelHandle process_handle {proc_info.hProcess};
-    CloseHandle(proc_info.hThread);
-    in_read.reset();
-    out_pipes->m_write.reset();
+    UniqueKernelHandle process_uh {utils::adopt_handle, proc_info.hProcess};
+    UniqueKernelHandle thread_uh {utils::adopt_handle, proc_info.hThread};
+    thread_uh.reset();
+    in_read_uh.reset();
+    out_pipes->m_write_uh.reset();
 
-    if (const std::error_code ec = m_native.m_out_pipe.init(std::move(out_pipes->m_read))) {
-        in_write.reset();
-        pseudo_console.reset();
-        (void)TerminateProcess(process_handle.get(), 1u);
+    if (const std::error_code ec = m_native.m_out_pipe.init(std::move(out_pipes->m_read_uh))) {
+        in_write_uh.reset();
+        pseudo_console_uh.reset();
+        (void)TerminateProcess(process_uh.get(), 1u);
         return std::unexpected(ec);
     }
 
     const std::uint64_t process_id = static_cast<std::uint64_t>(proc_info.dwProcessId);
     {
         std::scoped_lock lock {control_mutex};
-        m_native.m_pseudo_console = std::move(pseudo_console);
-        m_native.m_in_write = std::move(in_write);
-        m_native.m_process_handle = std::move(process_handle);
+        m_native.m_pseudo_console_uh = std::move(pseudo_console_uh);
+        m_native.m_in_write_uh = std::move(in_write_uh);
+        m_native.m_process_uh = std::move(process_uh);
     }
-    m_native.m_process_id = process_id;
     m_native.m_pending_exit_status.reset();
     m_native.m_exit_reported = false;
     return SpawnResult {.m_process_id = process_id, .m_size = initial_size};
@@ -397,37 +423,36 @@ std::expected<SpawnResult, std::error_code> PseudoTerminalBackend::spawn(const S
 
 void PseudoTerminalBackend::close(PseudoTerminalFlags flags, std::mutex & control_mutex) noexcept
 {
-    UniqueConPtyHandle pseudo_console {};
-    UniqueKernelHandle process_handle {};
+    UniqueConPtyHandle pseudo_console_uh {};
+    UniqueKernelHandle process_uh {};
     {
         std::scoped_lock lock {control_mutex};
-        m_native.m_in_write.reset();
-        pseudo_console = std::move(m_native.m_pseudo_console);
-        process_handle = std::move(m_native.m_process_handle);
+        m_native.m_in_write_uh.reset();
+        pseudo_console_uh = std::move(m_native.m_pseudo_console_uh);
+        process_uh = std::move(m_native.m_process_uh);
     }
 
     m_native.m_out_pipe.cancelAndClose();
-    pseudo_console.reset();
-    terminate_process_on_close(process_handle.get(), flags);
-    process_handle.reset();
+    pseudo_console_uh.reset();
+    terminate_process_on_close(process_uh.get(), flags);
+    process_uh.reset();
 
-    m_native.m_process_id = 0u;
     m_native.m_pending_exit_status.reset();
     m_native.m_exit_reported = false;
 }
 
 std::error_code PseudoTerminalBackend::write(std::string_view utf8_bytes) noexcept
 {
-    if (not m_native.m_in_write) { return make_error_code(errc::not_running); }
-    return write_all_handle(m_native.m_in_write.get(), utf8_bytes);
+    if (not m_native.m_in_write_uh) { return make_error_code(errc::not_running); }
+    return write_all_handle(m_native.m_in_write_uh.get(), utf8_bytes);
 }
 
 std::error_code PseudoTerminalBackend::resize(TerminalSize size) noexcept
 {
     const auto & api = get_conpty_api();
     if (not api.isAvailable()) { return make_error_code(errc::unsupported); }
-    if (not m_native.m_pseudo_console) { return make_error_code(errc::not_running); }
-    return hresult_to_error(api.m_resize(m_native.m_pseudo_console.get(), to_win32_coord(size)), errc::resize_failed);
+    if (not m_native.m_pseudo_console_uh) { return make_error_code(errc::not_running); }
+    return hresult_to_error(api.m_resize_f(m_native.m_pseudo_console_uh.get(), to_win32_coord(size)), errc::resize_failed);
 }
 
 std::error_code PseudoTerminalBackend::sendSignal(ControlSignal signal) noexcept
@@ -437,7 +462,7 @@ std::error_code PseudoTerminalBackend::sendSignal(ControlSignal signal) noexcept
         case ControlSignal::eEof: { return this->write(k_ctrl_d_bytes); }
         case ControlSignal::eSuspend: { return this->write(k_ctrl_z_bytes); }
         case ControlSignal::eTerminate:
-        case ControlSignal::eKill: { return terminate_process_handle(m_native.m_process_handle.get()); }
+        case ControlSignal::eKill: { return terminate_process_handle(m_native.m_process_uh.get()); }
     }
     return make_error_code(errc::invalid_argument);
 }
@@ -455,7 +480,7 @@ bool PseudoTerminalBackend::readReadyIo(const PtyCallbacks & callbacks, std::siz
 bool PseudoTerminalBackend::hasPendingIo(bool can_accept_output) const noexcept
 {
     if (can_accept_output and m_native.m_out_pipe.isReady()) { return true; }
-    if (m_native.m_process_handle and WaitForSingleObject(m_native.m_process_handle.get(), 0u) == WAIT_OBJECT_0) { return true; }
+    if (m_native.m_process_uh and WaitForSingleObject(m_native.m_process_uh.get(), 0u) == WAIT_OBJECT_0) { return true; }
     return m_native.m_pending_exit_status.has_value() and not m_native.m_exit_reported and m_native.m_out_pipe.isEof();
 }
 
@@ -463,15 +488,15 @@ std::expected<bool, std::error_code> PseudoTerminalBackend::wait(std::optional<c
 {
     std::array<HANDLE, k_max_wait_handles> handles {};
     DWORD count = 0;
-    if (m_native.m_wake_event) { handles[count++] = m_native.m_wake_event.get(); }
+    if (m_native.m_wake_event_uh) { handles[count++] = m_native.m_wake_event_uh.get(); }
     if (can_accept_output and m_native.m_out_pipe.isWaitable()) { handles[count++] = m_native.m_out_pipe.getEvent(); }
-    if (m_native.m_process_handle) { handles[count++] = m_native.m_process_handle.get(); }
+    if (m_native.m_process_uh) { handles[count++] = m_native.m_process_uh.get(); }
     if (count == 0u) { return false; }
 
     const DWORD timeout_ms = compute_wait_timeout_ms<DWORD>(deadline, INFINITE, static_cast<std::int64_t>(INFINITE - 1u));
     const DWORD wait_result = WaitForMultipleObjects(count, handles.data(), FALSE, timeout_ms);
     if (wait_result == WAIT_FAILED) { return std::unexpected(std::error_code {static_cast<int>(GetLastError()), std::system_category()}); }
-    return wait_result == WAIT_OBJECT_0 and m_native.m_wake_event.isValid();
+    return wait_result == WAIT_OBJECT_0 and m_native.m_wake_event_uh.isValid();
 }
 
 bool NativePseudoTerminal::drainReadyPipe(const PtyCallbacks & callbacks, std::size_t & remaining_bytes) noexcept
@@ -491,21 +516,21 @@ bool NativePseudoTerminal::drainReadyPipe(const PtyCallbacks & callbacks, std::s
 
 bool NativePseudoTerminal::checkAndBeginExitTeardown(std::mutex & control_mutex) noexcept
 {
-    if (not m_process_handle or m_pending_exit_status.has_value()) { return false; }
-    if (WaitForSingleObject(m_process_handle.get(), 0u) != WAIT_OBJECT_0) { return false; }
+    if (not m_process_uh or m_pending_exit_status.has_value()) { return false; }
+    if (WaitForSingleObject(m_process_uh.get(), 0u) != WAIT_OBJECT_0) { return false; }
 
     DWORD raw_exit_code = 0;
-    (void)GetExitCodeProcess(m_process_handle.get(), &raw_exit_code);
+    (void)GetExitCodeProcess(m_process_uh.get(), &raw_exit_code);
     m_pending_exit_status = ExitStatus {.m_code = static_cast<std::int32_t>(raw_exit_code), .m_signal = 0};
 
-    UniqueConPtyHandle pseudo_console {};
+    UniqueConPtyHandle pseudo_console_uh {};
     {
         std::scoped_lock lock {control_mutex};
-        m_in_write.reset();
-        pseudo_console = std::move(m_pseudo_console);
-        m_process_handle.reset();
+        m_in_write_uh.reset();
+        pseudo_console_uh = std::move(m_pseudo_console_uh);
+        m_process_uh.reset();
     }
-    pseudo_console.reset();
+    pseudo_console_uh.reset();
     return true;
 }
 

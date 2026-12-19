@@ -39,7 +39,7 @@ public:
 
 } // namespace
 
-const std::error_category & pty_category() noexcept
+const std::error_category & error_category() noexcept
 {
     static const PtyErrorCategory k_category {};
     return k_category;

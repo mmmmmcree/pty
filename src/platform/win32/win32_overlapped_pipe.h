@@ -1,6 +1,6 @@
 #pragma once
 
-#include <pty/utils/UniqueHandle.h>
+#include <pty/utils/handle/UniqueHandle.h>
 
 #include <windows.h>
 
@@ -19,11 +19,11 @@ inline constexpr std::size_t k_pipe_read_buffer_bytes = 4096u;
 struct Win32KernelHandleTraits
 {
     static constexpr HANDLE invalid() noexcept { return nullptr; }
-    static bool isValid(HANDLE handle) noexcept { return handle != nullptr and handle != INVALID_HANDLE_VALUE; }
-    static void close(HANDLE handle) noexcept { CloseHandle(handle); }
+    static bool is_valid(HANDLE handle) noexcept { return handle != nullptr and handle != INVALID_HANDLE_VALUE; }
+    static void destroy(HANDLE handle) noexcept { CloseHandle(handle); }
 };
 
-using UniqueKernelHandle = UniqueHandle<HANDLE, Win32KernelHandleTraits>;
+using UniqueKernelHandle = utils::UniqueHandle<HANDLE, Win32KernelHandleTraits>;
 
 enum class OverlappedPipeState : std::uint8_t
 {
@@ -35,8 +35,8 @@ enum class OverlappedPipeState : std::uint8_t
 
 struct PipeHandlePair
 {
-    UniqueKernelHandle m_read {};
-    UniqueKernelHandle m_write {};
+    UniqueKernelHandle m_read_uh {};
+    UniqueKernelHandle m_write_uh {};
 };
 
 std::expected<PipeHandlePair, std::error_code> create_overlapped_pipe_pair() noexcept;
@@ -51,21 +51,21 @@ public:
     OverlappedPipeReader(OverlappedPipeReader &&) = delete;
     OverlappedPipeReader & operator=(OverlappedPipeReader &&) = delete;
 public:
-    std::error_code init(UniqueKernelHandle read_handle) noexcept;
+    std::error_code init(UniqueKernelHandle read_uh) noexcept;
     void arm() noexcept;
     bool isReady() const noexcept;
-    bool isEof() const noexcept { return not m_read_handle or m_state == OverlappedPipeState::eEof; }
+    bool isEof() const noexcept { return not m_read_uh or m_state == OverlappedPipeState::eEof; }
     bool waitPending(DWORD timeout_ms) const noexcept;
     std::optional<std::string_view> tryPeek() noexcept;
     void consume(std::size_t byte_count) noexcept;
     void cancelAndClose() noexcept;
-    HANDLE getEvent() const noexcept { return m_event.get(); }
-    bool isWaitable() const noexcept { return m_event.isValid() and m_read_handle.isValid() and m_state != OverlappedPipeState::eEof; }
+    HANDLE getEvent() const noexcept { return m_event_uh.get(); }
+    bool isWaitable() const noexcept { return m_event_uh.isValid() and m_read_uh.isValid() and m_state != OverlappedPipeState::eEof; }
 private:
     void completePendingRead() noexcept;
 private:
-    UniqueKernelHandle m_read_handle {};
-    UniqueKernelHandle m_event {};
+    UniqueKernelHandle m_read_uh {};
+    UniqueKernelHandle m_event_uh {};
     OVERLAPPED m_overlapped {};
     std::array<char, k_pipe_read_buffer_bytes> m_buffer {};
     std::size_t m_ready_offset = 0;

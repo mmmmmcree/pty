@@ -6,7 +6,7 @@
 
 #include <concepts>
 #include <cstddef>
-#include <cstdint>
+#include <limits>
 #include <type_traits>
 
 LCF_PTY_EXPORT
@@ -15,25 +15,25 @@ namespace lcf::pty {
 class PseudoTerminal;
 class PseudoTerminalOptions;
 
-constexpr StorageRequirements operator+(StorageRequirements left, StorageRequirements right) noexcept { return left += right; }
+} // namespace lcf::pty
+
+LCF_PTY_EXPORT
+namespace lcf::pty::utils {
 
 template <typename Value>
-requires std::is_object_v<Value> and (not std::same_as<std::remove_cv_t<Value>, PseudoTerminal>)
+requires std::is_object_v<Value>
+    and (not std::same_as<std::remove_cv_t<Value>, PseudoTerminal>)
 constexpr StorageRequirements storage_requirements_of(std::size_t count = 1) noexcept
 {
     if (not count) { return {}; }
-    if (count > SIZE_MAX / sizeof(Value)) { return {SIZE_MAX, alignof(Value)}; }
+    constexpr std::size_t k_max_size = std::numeric_limits<std::size_t>::max();
+    if (count > k_max_size / sizeof(Value)) { return {k_max_size, alignof(Value)}; }
     return {sizeof(Value) * count, alignof(Value)};
 }
 
-template <typename Target>
-requires std::same_as<Target, PseudoTerminal>
-StorageRequirements storage_requirements_of(const PseudoTerminalOptions & options) noexcept;
-
-template <>
-LCF_PTY_API StorageRequirements storage_requirements_of<PseudoTerminal>(const PseudoTerminalOptions & options) noexcept;
-
 namespace details {
+
+LCF_PTY_API StorageRequirements pseudo_terminal_storage_requirements(const PseudoTerminalOptions & options) noexcept;
 
 constexpr StorageRequirements container_overhead(std::size_t count) noexcept
 {
@@ -48,4 +48,9 @@ constexpr StorageRequirements container_overhead(std::size_t count) noexcept
 
 } // namespace details
 
-} // namespace lcf::pty
+template <typename Target>
+requires std::same_as<std::remove_cv_t<Target>, PseudoTerminal>
+inline StorageRequirements storage_requirements_of(const PseudoTerminalOptions & options) noexcept
+{ return details::pseudo_terminal_storage_requirements(options); }
+
+} // namespace lcf::pty::utils
